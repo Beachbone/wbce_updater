@@ -46,9 +46,9 @@ if (!isset($database) || !$database) {
 // Security: Validate and sanitize TABLE_PREFIX to prevent SQL injection
 $safe_table_prefix = preg_replace('/[^a-zA-Z0-9_]/', '', TABLE_PREFIX);
 
-// Security: Use parameterized query (escape values)
-$setting_name = $database->escapeString('wbce_version');
-$result = $database->query("SELECT value FROM " . $safe_table_prefix . "settings WHERE name='" . $setting_name . "'");
+// Fixed literals only, no request data: no escaping needed (escapeString() is
+// deprecated in WBCE 1.7)
+$result = $database->query("SELECT value FROM " . $safe_table_prefix . "settings WHERE name='wbce_version'");
 if ($result && $result->numRows() > 0) {
     $row = $result->fetchRow(MYSQLI_ASSOC);
     $current_version = $row['value'];
@@ -56,10 +56,8 @@ if ($result && $result->numRows() > 0) {
     $current_version = 'Unknown';
 }
 
-// Check if Backup Plus is installed (using escaped values)
-$addon_dir = $database->escapeString('backup_plus');
-$addon_type = $database->escapeString('module');
-$result = $database->query("SELECT * FROM " . $safe_table_prefix . "addons WHERE directory='" . $addon_dir . "' AND type='" . $addon_type . "'");
+// Check if Backup Plus is installed
+$result = $database->query("SELECT addon_id FROM " . $safe_table_prefix . "addons WHERE directory='backup_plus' AND type='module'");
 $backup_plus_installed = ($result && $result->numRows() > 0);
 
 // Load local module config (custom source URL, tool disable flag)
@@ -118,10 +116,16 @@ if (is_dir($backups_dir)) {
             $backup_found = true;
             $backup_found_text = $prefix . ' <em>' . htmlspecialchars(basename($latest))
                 . ' (' . $size_mb . ' MB, ' . $age_str . ')'
-                . ($count > 1 ? ', +' . ($count - 1) . ' weitere)' : '') . '</em>';
+                . ($count > 1 ? ', ' . sprintf($LANG['BACKUP_FOUND_MORE'], $count - 1) . ')' : '') . '</em>';
         }
     }
 }
+
+// Maintenance mode stays on after the core update (install/update.php does not
+// switch it off) - offer the switch right here (issue #6)
+require_once __DIR__ . '/maintenance_helper.php';
+$maintenance_on = wbce_updater_maintenance_is_on();
+$maintenance_off_result = isset($_GET['maintenance_off']) ? (string)$_GET['maintenance_off'] : '';
 
 // Add custom CSS
 ?>
@@ -143,9 +147,30 @@ if (typeof ADMIN_URL === 'undefined') {
         </div>
         <?php endif; ?>
 
+        <?php if ($maintenance_off_result === '1' && !$maintenance_on): ?>
+        <div class="alert-success wbup-maint-notice">
+            ✅ <?php echo htmlspecialchars($LANG['MAINTENANCE_OFF_DONE']); ?>
+        </div>
+        <?php elseif ($maintenance_off_result === '0' && $maintenance_on): ?>
+        <div class="alert-danger wbup-maint-notice">
+            ❌ <?php echo htmlspecialchars($LANG['MAINTENANCE_OFF_FAILED']); ?>
+        </div>
+        <?php endif; ?>
+
+        <?php if ($maintenance_on): ?>
+        <div class="alert-warning wbup-maint-notice">
+            <form method="post" action="<?php echo WB_URL; ?>/modules/wbce_updater/maintenance_off.php">
+                <?php echo $admin->getFTAN(); ?>
+                <p><strong>🔧 <?php echo htmlspecialchars($LANG['MAINTENANCE_STILL_ON']); ?></strong><br>
+                <?php echo htmlspecialchars($LANG['MAINTENANCE_STILL_ON_INFO']); ?></p>
+                <button type="submit" class="btn-primary"><?php echo htmlspecialchars($LANG['MAINTENANCE_OFF_BUTTON']); ?></button>
+            </form>
+        </div>
+        <?php endif; ?>
+
         <!-- Backup Warning Section -->
         <div class="backup-section">
-            <h3 class="section-title-backup"><?php echo defined('WEBSITE_TITLE') ? WEBSITE_TITLE : 'WBCE CMS'; ?> - Verwaltung</h3>
+            <h3 class="section-title-backup"><?php echo defined('WEBSITE_TITLE') ? WEBSITE_TITLE : 'WBCE CMS'; ?> - <?php echo htmlspecialchars($LANG['BACKUP_SECTION_TITLE']); ?></h3>
             <div class="backup-warning">
                 <?php if ($backup_plus_installed): ?>
                     <button type="button" class="btn-backup" onclick="openBackupPlus()">
@@ -242,7 +267,7 @@ if (typeof ADMIN_URL === 'undefined') {
 
                 <div style="margin-top: 10px;">
                     <label for="upload_target_version" style="font-size: 13px; color: #555;">
-                        <?php echo $LANG['TARGET_VERSION'] ?? 'Zielversion'; ?> <span style="color: #999;">(optional, z.B. 1.6.6)</span>
+                        <?php echo $LANG['TARGET_VERSION']; ?> <span style="color: #999;"><?php echo $LANG['TARGET_VERSION_HINT']; ?></span>
                     </label><br>
                     <input type="text"
                            id="upload_target_version"
@@ -786,10 +811,8 @@ if (typeof ADMIN_URL === 'undefined') {
                 }
             }
 
-            // Final confirmation
-            if (!confirm('<?php echo $LANG['CONFIRM_DOWNLOAD']; ?>')) {
-                return;
-            }
+            // No extra "download now?" dialog (issue #5): downloading changes
+            // nothing yet, the next page still asks before anything is unpacked.
 
             // Fill form and submit
             document.getElementById('form_download_url').value = downloadUrl;
@@ -903,13 +926,17 @@ if (typeof ADMIN_URL === 'undefined') {
             const fileSize = file.size;
 
             if (fileSize > window.phpUploadMaxBytes) {
-                alert('Datei ist zu groß!\n\nDateigröße: ' + (fileSize / 1024 / 1024).toFixed(2) + ' MB\nMaximum: ' + (window.phpUploadMaxBytes / 1024 / 1024).toFixed(2) + ' MB\n\nBitte erhöhen Sie upload_max_filesize in der php.ini');
+                alert(<?php echo json_encode($LANG['UPLOAD_TOO_LARGE']); ?>
+                    .replace('%1', (fileSize / 1024 / 1024).toFixed(2))
+                    .replace('%2', (window.phpUploadMaxBytes / 1024 / 1024).toFixed(2)));
                 event.preventDefault();
                 return false;
             }
 
             if (fileSize > (window.phpPostMaxBytes - 1048576)) {
-                alert('Datei ist zu groß für POST!\n\nDateigröße: ' + (fileSize / 1024 / 1024).toFixed(2) + ' MB\nPOST Maximum: ' + (window.phpPostMaxBytes / 1024 / 1024).toFixed(2) + ' MB\n\nBitte erhöhen Sie post_max_size in der php.ini');
+                alert(<?php echo json_encode($LANG['UPLOAD_TOO_LARGE_POST']); ?>
+                    .replace('%1', (fileSize / 1024 / 1024).toFixed(2))
+                    .replace('%2', (window.phpPostMaxBytes / 1024 / 1024).toFixed(2)));
                 event.preventDefault();
                 return false;
             }
@@ -923,11 +950,8 @@ if (typeof ADMIN_URL === 'undefined') {
             document.getElementById('form_target_version_upload').value =
                 versionInput ? versionInput.value.trim() : '';
 
-            // Confirm and submit
-            if (!confirm('<?php echo $LANG['CONFIRM_UPLOAD']; ?>')) {
-                event.preventDefault();
-                return false;
-            }
+            // No extra "upload now?" dialog (issue #5): the next page still asks
+            // before anything is unpacked.
 
             // Update spinner overlay text for upload context
             const overlayText = document.querySelector('#loading-overlay .loading-text');

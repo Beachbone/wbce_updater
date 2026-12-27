@@ -30,6 +30,9 @@ require_once __DIR__ . '/compatibility_checker.php';
 // Include repack/template-protection helpers
 require_once __DIR__ . '/repack_helper.php';
 
+// Maintenance mode status for the hint on the result page
+require_once __DIR__ . '/maintenance_helper.php';
+
 $admin = new admin('Admintools', 'admintools', false, false);
 
 if (!$admin->is_authenticated() || !$admin->isAdmin()) {
@@ -54,6 +57,8 @@ $lang = (file_exists(__DIR__ . '/languages/' . LANGUAGE . '.php'))
     ? __DIR__ . '/languages/' . LANGUAGE . '.php'
     : __DIR__ . '/languages/EN.php';
 require $lang;
+
+$maintenanceOn = wbce_updater_maintenance_is_on();
 
 // Get target version from POST parameter
 $targetVersion = $_POST['version'] ?? '';
@@ -115,6 +120,12 @@ if (!empty($targetVersion) && !preg_match('/^v?\d+\.\d+(\.\d+)?$/i', $targetVers
             font-weight: bold;
             margin-top: 20px;
         }
+        button.button {
+            border: 0;
+            cursor: pointer;
+            font-size: inherit;
+            font-family: inherit;
+        }
         .button:hover {
             background: #0056b3;
         }
@@ -164,7 +175,7 @@ if (!empty($targetVersion)) {
         $phpMax = $compatibility['details']['php_max'] ?? null;
 
         if ($phpMin === null && $phpMax === null) {
-            $detailMsg = $compatibility['details']['error'] ?? 'Keine Anforderungsdaten verfügbar';
+            $detailMsg = $compatibility['details']['error'] ?? $LANG['EXEC_PHP_NO_REQUIREMENTS'];
             echo '<span style="color: #856404;">⚠️ ' . sprintf($LANG['EXEC_PHP_CANNOT_CHECK'], htmlspecialchars($detailMsg)) . '</span>';
         } else {
             $phpMinStr      = $phpMin ?? '?';
@@ -242,6 +253,7 @@ if ($success) {
 
             $filesToExtract = [];
             $skippedFiles   = [];
+            $faviconKept    = false;
 
             for ($i = 0; $i < $numFiles; $i++) {
                 $stat     = $zip->statIndex($i);
@@ -284,6 +296,14 @@ if ($success) {
                     continue;
                 }
 
+                // Keep an existing favicon.ico (issue #7). Packages up to 1.6.9 ship
+                // their own favicon.ico; from 1.6.11 on it is favicon_default.ico,
+                // which install/update.php removes again.
+                if ($filename === 'favicon.ico' && is_file($realBasePath . DIRECTORY_SEPARATOR . 'favicon.ico')) {
+                    $faviconKept = true;
+                    continue;
+                }
+
                 $filesToExtract[] = $filename;
             }
 
@@ -293,12 +313,22 @@ if ($success) {
             }
             $zip->close();
 
+            // New files are on disk; do not let opcache serve the old compiled
+            // ones (opcache.revalidate_freq) while install/update.php starts.
+            if (function_exists('opcache_reset')) {
+                @opcache_reset();
+            }
+
             echo '<span style="color: #28a745;">✅ ' . sprintf($LANG['EXEC_FILES_EXTRACTED'], count($filesToExtract), htmlspecialchars($path)) . '</span>';
 
             if (!empty($skippedFiles)) {
                 $protectedNames = implode(', ', $protectedTemplateFolders);
                 echo '<br><span style="color: #856404;">⚠️ ' . sprintf($LANG['EXEC_TEMPLATE_PROTECTED'], htmlspecialchars($protectedNames), count($skippedFiles)) . '</span>';
                 $warnings[] = sprintf($LANG['EXEC_TEMPLATE_PROTECTED_WARNING'], $protectedNames);
+            }
+
+            if ($faviconKept) {
+                echo '<br><span style="color: #28a745;">✅ ' . $LANG['EXEC_FAVICON_KEPT'] . '</span>';
             }
         } else {
             throw new Exception($LANG['EXEC_ZIP_OPEN_FAILED']);
@@ -370,11 +400,20 @@ if ($success) {
             <?php if ($phpChangeNeeded): ?>
             <p style="color: #dc3545; font-weight: bold;">⚠️ <?php echo $LANG['EXEC_PHP_CHANGE_REMINDER']; ?></p>
             <?php endif; ?>
+            <?php if ($maintenanceOn): ?>
+            <p>🔧 <?php echo $LANG['EXEC_MAINTENANCE_AFTER']; ?></p>
+            <?php endif; ?>
         </div>
 
-        <a href="<?php echo WB_URL; ?>/install/update.php" class="button">
-            🚀 <?php echo $LANG['EXEC_START_UPDATE_BTN']; ?>
-        </a>
+        <!-- The backup was already confirmed in the updater (download.php/upload.php
+             refuse to run without it), so skip the core's own confirmation page (issue #5). -->
+        <form method="post" action="<?php echo WB_URL; ?>/install/update.php" onsubmit="this.querySelector('button').disabled = true;">
+            <input type="hidden" name="backup_confirmed" value="confirmed">
+            <input type="hidden" name="send" value="Start update script">
+            <button type="submit" class="button">
+                🚀 <?php echo $LANG['EXEC_START_UPDATE_BTN']; ?>
+            </button>
+        </form>
 
         <p style="margin-top: 30px; font-size: 14px; color: #666;">
             <?php echo $LANG['OR_MANUAL']; ?>: <code><?php echo WB_URL; ?>/install/update.php</code>
