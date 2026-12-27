@@ -105,20 +105,24 @@ try {
         $last_error = '';
 
         for ($attempt = 1; $attempt <= $max_retries; $attempt++) {
-            $response = @file_get_contents($github_api, false, $context);
-
-            // With 'ignore_errors' => true, file_get_contents() returns the
-            // response body even on HTTP error status codes (e.g. 403 rate
-            // limit) instead of false - the status line must be checked
-            // explicitly, or an error body would be cached and treated as a
-            // valid release list.
+            // With 'ignore_errors' => true the response body is returned even on
+            // HTTP error status codes (e.g. 403 rate limit) - the status line must
+            // be checked explicitly, or an error body would be cached and treated
+            // as a valid release list. The headers come from the stream metadata
+            // (works on every PHP version; the automatic header variable is
+            // deprecated since PHP 8.4).
+            $response    = false;
             $status_code = null;
-            if (isset($http_response_header)) {
-                foreach ($http_response_header as $header) {
-                    if (preg_match('/^HTTP\/\d\.\d\s+(\d+)/', $header, $matches)) {
+            $stream = @fopen($github_api, 'rb', false, $context);
+            if ($stream !== false) {
+                $meta = stream_get_meta_data($stream);
+                foreach ((array)($meta['wrapper_data'] ?? []) as $header) {
+                    if (is_string($header) && preg_match('/^HTTP\/\d(?:\.\d)?\s+(\d+)/', $header, $matches)) {
                         $status_code = (int)$matches[1];
                     }
                 }
+                $response = stream_get_contents($stream);
+                fclose($stream);
             }
 
             $is_success = $response !== false && !empty($response) && ($status_code === null || $status_code < 400);
