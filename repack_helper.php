@@ -11,6 +11,22 @@
  * @copyright   2026 WBCE Community
  * @license     MIT License
  */
+defined('WB_PATH') or die("This file can't be accessed directly!");
+
+/**
+ * Returns a module language string, or the English fallback if the caller
+ * has not loaded the language file.
+ *
+ * @param string $key      Key in $LANG
+ * @param string $fallback English text (sprintf format)
+ * @param mixed  ...$args  sprintf arguments
+ * @return string
+ */
+function wbce_updater_text($key, $fallback, ...$args) {
+    global $LANG;
+    $format = (isset($LANG[$key]) && is_string($LANG[$key])) ? $LANG[$key] : $fallback;
+    return $args ? vsprintf($format, $args) : $format;
+}
 
 /**
  * Automatically finds the WBCE subfolder inside a GitHub ZIP
@@ -111,7 +127,7 @@ function repackZip($sourceZip, $targetZip, $subPath = null, $targetFolderName = 
     ];
 
     if ($zip->open($sourceZip) !== TRUE) {
-        $result['message'] = 'Konnte Quell-ZIP nicht öffnen: ' . $sourceZip;
+        $result['message'] = wbce_updater_text('REPACK_SOURCE_OPEN_FAILED', 'Could not open the source ZIP: %s', basename($sourceZip));
         return $result;
     }
 
@@ -126,7 +142,7 @@ function repackZip($sourceZip, $targetZip, $subPath = null, $targetFolderName = 
 
         if (!$detectedPath) {
             $zip->close();
-            $result['message'] = 'WBCE-Ordner konnte nicht automatisch gefunden werden';
+            $result['message'] = wbce_updater_text('REPACK_WBCE_FOLDER_NOT_FOUND', 'The WBCE folder could not be found in the package');
             return $result;
         }
 
@@ -142,7 +158,7 @@ function repackZip($sourceZip, $targetZip, $subPath = null, $targetFolderName = 
 
     if ($newZip->open($targetZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== TRUE) {
         $zip->close();
-        $result['message'] = 'Konnte Ziel-ZIP nicht erstellen: ' . $targetZip;
+        $result['message'] = wbce_updater_text('REPACK_TARGET_CREATE_FAILED', 'Could not create the target ZIP: %s', basename($targetZip));
         return $result;
     }
 
@@ -159,7 +175,7 @@ function repackZip($sourceZip, $targetZip, $subPath = null, $targetFolderName = 
 
             // Security: Check for path traversal attempts
             if (strpos($relativePath, '..') !== false) {
-                $errors[] = 'Sicherheitswarnung: Ungültiger Pfad erkannt: ' . $relativePath;
+                $errors[] = wbce_updater_text('REPACK_INVALID_PATH', 'Security warning: invalid path skipped: %s', $relativePath);
                 continue;
             }
 
@@ -168,14 +184,14 @@ function repackZip($sourceZip, $targetZip, $subPath = null, $targetFolderName = 
                 $content = $zip->getFromIndex($i);
 
                 if ($content === false) {
-                    $errors[] = 'Konnte Datei nicht lesen: ' . $fullPath;
+                    $errors[] = wbce_updater_text('REPACK_READ_FAILED', 'Could not read file: %s', $fullPath);
                     continue;
                 }
 
                 if ($newZip->addFromString($relativePath, $content)) {
                     $filesAdded++;
                 } else {
-                    $errors[] = 'Konnte Datei nicht hinzufügen: ' . $relativePath;
+                    $errors[] = wbce_updater_text('REPACK_ADD_FAILED', 'Could not add file: %s', $relativePath);
                 }
             }
         }
@@ -185,17 +201,17 @@ function repackZip($sourceZip, $targetZip, $subPath = null, $targetFolderName = 
     $zip->close();
 
     if ($filesAdded === 0) {
-        $result['message'] = 'Keine Dateien gefunden im Pfad: ' . $subPath;
+        $result['message'] = wbce_updater_text('REPACK_NO_FILES', 'No files found in path: %s', $subPath);
         @unlink($targetZip); // Delete the empty ZIP
         return $result;
     }
 
     $result['success'] = true;
-    $result['message'] = $filesAdded . ' Dateien erfolgreich umgepackt' .
-                         ($subPath !== '' ? ' aus ' . $subPath : '');
+    $result['message'] = wbce_updater_text('REPACK_DONE', '%d files repacked', $filesAdded)
+                         . ($subPath !== '' ? ' (' . $subPath . ')' : '');
 
     if (!empty($errors)) {
-        $result['message'] .= ' (' . count($errors) . ' Fehler)';
+        $result['message'] .= ' ' . wbce_updater_text('REPACK_ERRORS', '(%d errors)', count($errors));
         $result['errors'] = $errors;
     }
 
@@ -312,7 +328,7 @@ function debugZipStructure($zipPath, $maxDepth = 2) {
     $structure = [];
 
     if ($zip->open($zipPath) !== TRUE) {
-        return ['error' => 'ZIP konnte nicht geöffnet werden'];
+        return ['error' => 'Could not open the ZIP'];
     }
 
     for ($i = 0; $i < min($zip->numFiles, 100); $i++) { // Cap at 100 entries for safety

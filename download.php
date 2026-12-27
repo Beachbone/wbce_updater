@@ -138,13 +138,13 @@ try {
     $zip_content = @file_get_contents($download_url, false, $context);
 
     if ($zip_content === false || $zip_content === '') {
-        throw new Exception($LANG['ERROR_DOWNLOAD_FAILED'] . ': Leere oder fehlgeschlagene Antwort vom Server');
+        throw new Exception($LANG['ERROR_DOWNLOAD_FAILED'] . ': ' . $LANG['DOWNLOAD_EMPTY_RESPONSE']);
     }
 
     // Check the ZIP signature before writing the file
     if (strlen($zip_content) < 4 || substr($zip_content, 0, 2) !== 'PK') {
-        throw new Exception($LANG['ERROR_DOWNLOAD_FAILED'] . ': Keine gültige ZIP-Datei empfangen. ' .
-            'Serverantwort beginnt mit: ' . htmlspecialchars(substr($zip_content, 0, 200)));
+        throw new Exception($LANG['ERROR_DOWNLOAD_FAILED'] . ': '
+            . sprintf($LANG['DOWNLOAD_NOT_A_ZIP'], htmlspecialchars(substr($zip_content, 0, 200))));
     }
 
     // Save the temporary ZIP
@@ -346,7 +346,7 @@ if ($success && $enable_maintenance) {
                 <strong><?php echo $LANG['SUCCESS_FILES_DOWNLOADED']; ?></strong>
                 <ul class="file-list">
                     <li><code>wbceup.zip</code> - <?php echo $LANG['SUCCESS_UPDATE_PACKAGE']; ?></li>
-                    <li><code>execute_update.php</code> - <?php echo $LANG['SUCCESS_UPDATE_SCRIPT']; ?> (integriert)</li>
+                    <li><code>execute_update.php</code> - <?php echo $LANG['SUCCESS_UPDATE_SCRIPT']; ?></li>
                 </ul>
             </div>
 

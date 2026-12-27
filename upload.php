@@ -380,7 +380,7 @@ if ($success && $enable_maintenance) {
                 <strong><?php echo $LANG['UPLOAD_FILES_PREPARED']; ?></strong>
                 <ul class="file-list">
                     <li><code>wbceup.zip</code> - <?php echo $LANG['SUCCESS_UPDATE_PACKAGE']; ?></li>
-                    <li><code>execute_update.php</code> - <?php echo $LANG['SUCCESS_UPDATE_SCRIPT']; ?> (integriert)</li>
+                    <li><code>execute_update.php</code> - <?php echo $LANG['SUCCESS_UPDATE_SCRIPT']; ?></li>
                 </ul>
             </div>
 
