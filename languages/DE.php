@@ -53,7 +53,7 @@ $LANG = [
     'SHOW_ADDITIONAL_UPDATES' => 'Weitere Versionen anzeigen',
     'HIDE_ADDITIONAL_UPDATES' => 'Weitere Versionen ausblenden',
     'HIDDEN_UPDATES' => 'ausgeblendet',
-    'CACHED_DATA_INFO' => 'Hinweis: Gecachte Daten werden angezeigt (Alter: %s). GitHub API war nicht erreichbar.',
+    'CACHED_DATA_INFO' => 'GitHub war nicht erreichbar. Angezeigt wird die Liste von %s, sie ist eventuell nicht aktuell.',
     'GITHUB_TIMEOUT_HINT' => 'GitHub API antwortet nicht (Timeout). Bitte versuchen Sie es später erneut.',
 
     // Update Actions
@@ -255,4 +255,15 @@ Trotzdem fortfahren?',
     'DOWNLOAD_NOT_A_ZIP'           => 'Keine gültige ZIP-Datei empfangen. Die Antwort beginnt mit: %s',
     'BACKUP_FOUND_MORE'            => '+%d weitere',
     'BACKUP_SECTION_TITLE'         => 'Verwaltung',
+    // 1.2.0
+    'LIST_FETCHED_AT'              => 'Stand der Liste: %s',
+    'CACHED_DATA_RATE_LIMIT'       => 'GitHub nimmt gerade keine Abfragen an (Abfragelimit). Angezeigt wird die Liste von %1, neue Abfrage ab %2 möglich.',
+    'GITHUB_RATE_LIMIT'            => 'GitHub nimmt gerade keine Abfragen an (Abfragelimit). Neue Abfrage ab %s möglich.',
+    'GITHUB_RATE_LIMIT_HINT'       => 'Ohne Anmeldung erlaubt GitHub 60 Abfragen pro Stunde und IP-Adresse, die sich alle Websites auf einem Server teilen. Bei vielen Websites hilft ein GitHub-Token in user_config.php.',
+    'DOWNLOAD_RELEASE_NOT_FOUND'   => 'Die Version %s wurde bei GitHub nicht gefunden oder ist keine freigegebene Version.',
+    'EXEC_ADDONS_KEPT'             => 'Neuere installierte Add-ons beibehalten (%d Dateien aus dem Paket übersprungen):',
+    'EXEC_ADDON_KEPT_ITEM'         => '%1$s: installiert %2$s, im Paket %3$s',
+    'EXEC_ADDONS_KEPT_WARNING'     => 'Nicht durch ältere Fassungen aus dem Paket ersetzt: %s',
+    'EXEC_CORE_CHECKS_MODULES'     => 'Das Update-Skript dieser WBCE-Version prüft vor dem Start die installierten Module und fragt noch einmal nach der Datensicherung.',
+    'EXEC_AUTO_START'              => 'Keine Hinweise – das Update-Skript wird automatisch gestartet …',
 ];

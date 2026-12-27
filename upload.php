@@ -268,11 +268,7 @@ try {
     @unlink(WB_PATH . '/wbceup.zip');
 }
 
-// Step 2: Prepare update execution (using integrated script)
-// NOTE: No longer downloading external wbce_update_unzip.php
-// Using integrated execute_update.php from this module instead
-
-// Step 3: Enable maintenance mode (optional)
+// Step 2: Enable maintenance mode (optional)
 $maintenance_activated    = false;
 $maintenance_already_active = false;
 

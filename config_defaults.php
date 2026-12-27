@@ -18,6 +18,20 @@ if (!defined('WB_PATH')) {
 }
 
 // ============================================================================
+// USER CONFIG OVERRIDES  (user_config.php)
+// ============================================================================
+// user_config.php is NOT included in release ZIPs and therefore survives updates.
+// It must be manually copied from user_config.default.php.
+//
+// It is loaded BEFORE the defaults below, so constants defined there take
+// precedence (every default is only set if not defined yet).
+$wbce_updater_custom_source_url = '';
+$wbce_updater_disabled = false;
+$wbce_updater_github_token = '';
+if (file_exists(__DIR__ . '/user_config.php')) {
+    require_once __DIR__ . '/user_config.php';
+}
+// ============================================================================
 // EXTERNAL SERVICE URLs
 // ============================================================================
 
@@ -40,9 +54,11 @@ if (!defined('WBCE_UPDATER_CHECKSUMS_URL')) {
 // CACHE SETTINGS
 // ============================================================================
 
-// Cache lifetime for GitHub releases (15 minutes)
+// Cache lifetime for GitHub releases (6 hours). "Check again" in the tool
+// bypasses it. Unauthenticated GitHub requests are limited to 60 per hour
+// and IP address, shared by all sites on a server.
 if (!defined('WBCE_UPDATER_RELEASES_CACHE')) {
-    define('WBCE_UPDATER_RELEASES_CACHE', 900);
+    define('WBCE_UPDATER_RELEASES_CACHE', 21600);
 }
 
 // Cache lifetime for PHP requirements (1 hour)
@@ -64,24 +80,16 @@ if (!defined('WBCE_UPDATER_MAX_UPLOAD_SIZE')) {
     define('WBCE_UPDATER_MAX_UPLOAD_SIZE', 100 * 1024 * 1024);
 }
 
-// Allowed download hosts (whitelist)
-if (!defined('WBCE_UPDATER_ALLOWED_HOSTS')) {
-    define('WBCE_UPDATER_ALLOWED_HOSTS', 'github.com,api.github.com');
-}
-
 // HTTP request timeout (seconds)
 if (!defined('WBCE_UPDATER_HTTP_TIMEOUT')) {
     define('WBCE_UPDATER_HTTP_TIMEOUT', 30);
 }
 
-// Verify checksums for downloaded files
-// Set to false if no official checksum file is available yet
-// WARNING: Disabling checksum verification reduces security!
-//
-// To enable checksum verification:
-// 1. Ensure official checksums are published at WBCE_UPDATER_CHECKSUMS_URL
-// 2. Set this constant to true
-// 3. Checksums from GitHub API (digest field) will be automatically verified
+// Checksums of downloaded packages
+// If GitHub publishes a checksum for the release asset (digest field), it is
+// always verified (looked up on the server, see github_releases.php).
+// WBCE releases currently have no assets, the source archive (zipball) has
+// no checksum. true = show a warning when there is none.
 if (!defined('WBCE_UPDATER_VERIFY_CHECKSUMS')) {
     define('WBCE_UPDATER_VERIFY_CHECKSUMS', false);
 }
@@ -103,19 +111,4 @@ if (!defined('WBCE_UPDATER_STANDARD_TEMPLATES')) {
 // Enable detailed error messages (should be false in production)
 if (!defined('WBCE_UPDATER_DEBUG')) {
     define('WBCE_UPDATER_DEBUG', false);
-}
-
-// ============================================================================
-// USER CONFIG OVERRIDES  (user_config.php)
-// ============================================================================
-// user_config.php is NOT included in release ZIPs and therefore survives updates.
-// It must be manually copied from user_config.default.php.
-//
-// Constants or variables from this file that should stay changed across
-// updates must be moved to user_config.php - this file (config_defaults.php)
-// gets overwritten on every update.
-$wbce_updater_custom_source_url = '';
-$wbce_updater_disabled = false;
-if (file_exists(__DIR__ . '/user_config.php')) {
-    require_once __DIR__ . '/user_config.php';
 }

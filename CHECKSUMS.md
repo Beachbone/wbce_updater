@@ -2,39 +2,33 @@
 
 ## Status
 
-⚠️ **Aktuell deaktiviert** - Es gibt derzeit noch keine offizielle Checksummendatei für WBCE-Releases.
+Seit 1.2.0 prüft der Update-Assistent die Prüfsumme automatisch, sobald GitHub für das Release-Paket eine veröffentlicht (Feld `digest` eines Release-Assets). Download-Adresse und Prüfsumme ermittelt der Server selbst aus dem Release, sie kommen nicht mehr aus dem Formular.
+
+⚠️ WBCE veröffentlicht seine Releases derzeit ohne eigenes ZIP-Asset. Der Update-Assistent lädt dann das Quellarchiv (zipball), für das GitHub keine Prüfsumme liefert — in diesem Fall findet keine Prüfung statt.
 
 ## Warum ist die Checksum-Verifizierung wichtig?
 
 Checksums (SHA256-Hashes) gewährleisten die Integrität heruntergeladener Dateien:
 - **Schutz vor Manipulation**: Erkennt, ob eine Datei nach der Veröffentlichung verändert wurde
 - **Download-Validierung**: Stellt sicher, dass die Datei vollständig und korrekt heruntergeladen wurde
-- **Man-in-the-Middle Schutz**: Verhindert, dass manipulierte Dateien bei unterbrochenen Downloads injiziert werden
 
-## Aktivierung der Checksum-Verifizierung
+## Einstellung
 
-Sobald offizielle Checksums verfügbar sind, können Sie die automatische Verifizierung aktivieren:
-
-### 1. Konfiguration anpassen
-
-Bearbeiten Sie die Datei `config_defaults.php`:
+`WBCE_UPDATER_VERIFY_CHECKSUMS` (Standard `false`) steuert nur noch, ob eine Warnung erscheint, wenn keine Prüfsumme vorliegt. Eine vorhandene Prüfsumme wird immer geprüft; bei Abweichung bricht der Download ab.
 
 ```php
-// Checksum-Verifizierung aktivieren
-if (!defined('WBCE_UPDATER_VERIFY_CHECKSUMS')) {
-    define('WBCE_UPDATER_VERIFY_CHECKSUMS', true);  // Von false auf true ändern
-}
+// in user_config.php
+define('WBCE_UPDATER_VERIFY_CHECKSUMS', true); // Warnung, wenn keine Prüfsumme vorliegt
 ```
-
 ### 2. Checksums-Quelle
 
 Die Checksums werden automatisch von folgenden Quellen bezogen:
 
-1. **GitHub API Digest-Feld** (bevorzugt)
+1. **GitHub API Digest-Feld** (aktiv)
    - Seit Juni 2025 stellt GitHub automatisch SHA256-Hashes für Release-Assets bereit
    - Format: `"digest": "sha256:HASH"`
 
-2. **Externe Checksums-Datei** (fallback)
+2. **Externe Checksums-Datei** (vorbereitet, im Download noch nicht angebunden)
    - URL: `https://wbce.org/media/checksums.json`
    - Format: JSON mit `{"dateiname.zip": "sha256hash"}`
 

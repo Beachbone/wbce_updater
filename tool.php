@@ -213,7 +213,7 @@ if (typeof ADMIN_URL === 'undefined') {
 
             <?php if ($env_has_url_fopen): ?>
             <div class="button-row">
-                <button type="button" class="btn-primary" onclick="loadAvailableUpdates()">
+                <button type="button" class="btn-primary" onclick="loadAvailableUpdates(true)">
                     🔍 <?php echo $LANG['CHECK_UPDATES']; ?>
                 </button>
 
@@ -354,9 +354,8 @@ if (typeof ADMIN_URL === 'undefined') {
         <!-- Update Form (hidden) -->
         <form id="update-form" method="post" action="<?php echo WB_URL; ?>/modules/wbce_updater/download.php" style="display:none;">
             <?php echo $admin->getFTAN(); ?>
-            <input type="hidden" name="download_url" id="form_download_url">
-            <input type="hidden" name="target_version" id="form_target_version">
-            <input type="hidden" name="checksum" id="form_checksum">
+            <input type="hidden" name="source" id="form_source" value="github">
+            <input type="hidden" name="release_tag" id="form_release_tag">
             <input type="hidden" name="backup_confirmed" id="form_backup_confirmed">
             <input type="hidden" name="enable_maintenance" id="form_enable_maintenance">
         </form>
@@ -393,86 +392,108 @@ if (typeof ADMIN_URL === 'undefined') {
         }
 
         /**
-         * Load available updates from GitHub
+         * Time of a Unix timestamp for messages (with date if not today)
          */
-        function loadAvailableUpdates() {
+        function formatTimestamp(ts) {
+            const d = new Date(ts * 1000);
+            const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            return d.toDateString() === new Date().toDateString()
+                ? time
+                : d.toLocaleDateString() + ' ' + time;
+        }
+
+        /**
+         * Load available updates from GitHub
+         *
+         * @param {boolean} force true = ask GitHub now (button), false = cached list is fine (page load)
+         */
+        function loadAvailableUpdates(force) {
             const container = document.getElementById('updates-container');
             const loading = document.getElementById('loading');
+            const LANG_JS = <?php echo json_encode([
+                'error'      => $LANG['ERROR_LOADING_UPDATES'],
+                'timeout'    => $LANG['GITHUB_TIMEOUT_HINT'],
+                'limit'      => $LANG['GITHUB_RATE_LIMIT'],
+                'limitHint'  => $LANG['GITHUB_RATE_LIMIT_HINT'],
+                'stale'      => $LANG['CACHED_DATA_INFO'],
+                'staleLimit' => $LANG['CACHED_DATA_RATE_LIMIT'],
+                'fetchedAt'  => $LANG['LIST_FETCHED_AT'],
+                'none'       => $LANG['NO_UPDATES_AVAILABLE'],
+            ]); ?>;
 
             loading.style.display = 'block';
             container.innerHTML = '';
+
+            const body = new URLSearchParams();
+            if (force) {
+                body.append('force', '1');
+            }
 
             fetch('<?php echo WB_URL; ?>/modules/wbce_updater/check_version.php', {
                 method: 'POST',
                 headers: {
                     'Accept': 'application/json',
                 },
+                body: body,
                 credentials: 'same-origin'
             })
-            .then(response => {
-                // First check if response is ok
-                if (!response.ok) {
-                    return response.text().then(text => {
-                        throw new Error('Server error (' + response.status + '): ' + (text || 'Unknown error'));
-                    });
-                }
-                // Get text first to check for empty response
-                return response.text();
-            })
-            .then(text => {
-                // Check if response is empty
-                if (!text || text.trim() === '') {
-                    throw new Error('Empty response from server');
-                }
-                // Try to parse JSON
+            .then(response => response.text().then(text => {
+                // Error answers are JSON as well; parse them to show the message
+                let data = null;
                 try {
-                    return JSON.parse(text);
+                    data = JSON.parse(text);
                 } catch (e) {
                     console.error('Invalid JSON:', text.substring(0, 500));
-                    throw new Error('Invalid JSON response: ' + text.substring(0, 100));
                 }
-            })
+                if (data === null || typeof data !== 'object') {
+                    throw new Error(response.ok
+                        ? (text.trim() === '' ? 'Empty response from server' : 'Invalid JSON response: ' + text.substring(0, 100))
+                        : 'Server error (' + response.status + ')');
+                }
+                return data;
+            }))
             .then(data => {
                 loading.style.display = 'none';
 
                 if (data.error) {
-                    // Check if error is a timeout/gateway error
-                    let errorHtml = '<div class="error-box">' +
-                        '<?php echo $LANG['ERROR_LOADING_UPDATES']; ?>: ' +
-                        data.error;
-
-                    if (data.error.includes('Timeout') || data.error.includes('Gateway')) {
-                        errorHtml += '<br><br><em><?php echo $LANG['GITHUB_TIMEOUT_HINT']; ?></em>';
+                    let errorHtml = '<div class="error-box">' + escapeHtml(LANG_JS.error) + ': ';
+                    if (data.rate_limit) {
+                        errorHtml += escapeHtml(LANG_JS.limit.replace('%s', data.limit_reset ? formatTimestamp(data.limit_reset) : '?'))
+                            + '<br><br><em>' + escapeHtml(LANG_JS.limitHint) + '</em>';
+                    } else {
+                        errorHtml += escapeHtml(data.error);
+                        if (data.error.includes('Timeout') || data.error.includes('Gateway')) {
+                            errorHtml += '<br><br><em>' + escapeHtml(LANG_JS.timeout) + '</em>';
+                        }
                     }
-
-                    errorHtml += '</div>';
-                    container.innerHTML = errorHtml;
+                    container.innerHTML = errorHtml + '</div>';
                     return;
                 }
 
-                // Show cache info if cached data is used
+                // Age of the list: notice if GitHub could not be asked
                 let cacheInfo = '';
-                if (data.cached && data.cache_age) {
-                    const minutes = Math.floor(data.cache_age / 60);
-                    const ageStr = minutes < 1 ? '< 1 Min.' : minutes + ' Min.';
-                    cacheInfo = '<div class="info-box" style="margin-bottom: 15px;">' +
-                        '<?php echo str_replace('%s', '\' + ageStr + \'', $LANG['CACHED_DATA_INFO']); ?>' +
-                        '</div>';
+                if (data.stale && data.fetched_at) {
+                    const msg = data.limit_reset
+                        ? LANG_JS.staleLimit.replace('%1', formatTimestamp(data.fetched_at)).replace('%2', formatTimestamp(data.limit_reset))
+                        : LANG_JS.stale.replace('%s', formatTimestamp(data.fetched_at));
+                    cacheInfo = '<div class="info-box" style="margin-bottom: 15px;">' + escapeHtml(msg)
+                        + (data.limit_reset ? '<br><em>' + escapeHtml(LANG_JS.limitHint) + '</em>' : '')
+                        + '</div>';
+                } else if (data.fetched_at) {
+                    cacheInfo = '<p class="list-fetched-at">' + escapeHtml(LANG_JS.fetchedAt.replace('%s', formatTimestamp(data.fetched_at))) + '</p>';
                 }
 
                 if (data.updates && data.updates.length > 0) {
                     container.innerHTML = cacheInfo;
                     displayUpdates(data.updates);
                 } else {
-                    container.innerHTML = cacheInfo + '<div class="info-box">' +
-                        '<?php echo $LANG['NO_UPDATES_AVAILABLE']; ?></div>';
+                    container.innerHTML = cacheInfo + '<div class="info-box">' + LANG_JS.none + '</div>';
                 }
             })
             .catch(error => {
                 loading.style.display = 'none';
-                container.innerHTML = '<div class="error-box">' +
-                    '<?php echo $LANG['ERROR_LOADING_UPDATES']; ?>: ' +
-                    error.message + '</div>';
+                container.innerHTML = '<div class="error-box">' + escapeHtml(LANG_JS.error) + ': '
+                    + escapeHtml(error.message) + '</div>';
                 console.error('Error:', error);
             });
         }
@@ -728,7 +749,7 @@ if (typeof ADMIN_URL === 'undefined') {
                 <div class="update-actions">
                     <button type="button"
                             class="btn-download download-button"
-                            onclick="prepareUpdate('${escapeHtml(update.download_url)}', '${escapeHtml(update.version)}', '${update.riskLevel}', '${escapeHtml(update.checksum || '')}')"
+                            onclick="prepareUpdate('${escapeHtml(update.tag)}', '${update.riskLevel}')"
                             disabled>
                         📥 <?php echo $LANG['DOWNLOAD_PREPARE']; ?>
                     </button>
@@ -799,7 +820,7 @@ if (typeof ADMIN_URL === 'undefined') {
         /**
          * Prepare update by submitting form
          */
-        function prepareUpdate(downloadUrl, targetVersion, riskLevel, checksum) {
+        function prepareUpdate(releaseTag, riskLevel) {
             // Extra confirmation for minor and major updates
             if (riskLevel === 'minor') {
                 if (!confirm('<?php echo $LANG['CONFIRM_MINOR_UPDATE']; ?>')) {
@@ -815,9 +836,8 @@ if (typeof ADMIN_URL === 'undefined') {
             // nothing yet, the next page still asks before anything is unpacked.
 
             // Fill form and submit
-            document.getElementById('form_download_url').value = downloadUrl;
-            document.getElementById('form_target_version').value = targetVersion;
-            document.getElementById('form_checksum').value = checksum || '';
+            document.getElementById('form_source').value = 'github';
+            document.getElementById('form_release_tag').value = releaseTag;
             document.getElementById('form_backup_confirmed').value =
                 document.getElementById('backup_confirmed').checked ? '1' : '0';
             document.getElementById('form_enable_maintenance').value =
@@ -834,16 +854,14 @@ if (typeof ADMIN_URL === 'undefined') {
          * Download from custom (non-official) update source
          */
         function prepareCustomSourceUpdate() {
-            const customUrl = <?php echo json_encode($wbce_updater_custom_source_url); ?>;
             const warningMsg = <?php echo json_encode(sprintf($LANG['CUSTOM_SOURCE_WARNING'], $wbce_updater_custom_source_url)); ?>;
             const confirmMsg = <?php echo json_encode($LANG['CUSTOM_SOURCE_CONFIRM']); ?>;
 
             if (!confirm(warningMsg)) return;
             if (!confirm(confirmMsg)) return;
 
-            document.getElementById('form_download_url').value = customUrl;
-            document.getElementById('form_target_version').value = '';
-            document.getElementById('form_checksum').value = '';
+            document.getElementById('form_source').value = 'custom';
+            document.getElementById('form_release_tag').value = '';
             document.getElementById('form_backup_confirmed').value =
                 document.getElementById('backup_confirmed').checked ? '1' : '0';
             document.getElementById('form_enable_maintenance').value =
@@ -991,7 +1009,7 @@ if (typeof ADMIN_URL === 'undefined') {
 
         // Auto-load updates on page load
         window.addEventListener('DOMContentLoaded', function() {
-            loadAvailableUpdates();
+            loadAvailableUpdates(false);
         });
     </script>
 

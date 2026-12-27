@@ -37,3 +37,20 @@ $wbce_updater_custom_source_url = '';
 // In future WBCE versions this will be replaced by the extended
 // permission system and can then be removed here.
 $wbce_updater_disabled = false;
+
+// ============================================================================
+// GITHUB TOKEN (optional)
+// ============================================================================
+// Without a token GitHub allows 60 requests per hour and IP address, shared
+// by all websites on the same server. With many WBCE sites on one server the
+// update check can hit this limit ("GitHub rate limit").
+// A personal access token raises it to 5000 per hour. It needs no permissions
+// at all (fine-grained token, "Public repositories (read-only)").
+// The token is only sent to api.github.com.
+$wbce_updater_github_token = '';
+
+// ============================================================================
+// OVERRIDING DEFAULTS
+// ============================================================================
+// Every constant in config_defaults.php can be set here, e.g.
+// define('WBCE_UPDATER_RELEASES_CACHE', 3600); // check GitHub at most hourly

@@ -53,7 +53,7 @@ $LANG = [
     'SHOW_ADDITIONAL_UPDATES' => 'Show additional versions',
     'HIDE_ADDITIONAL_UPDATES' => 'Hide additional versions',
     'HIDDEN_UPDATES' => 'hidden',
-    'CACHED_DATA_INFO' => 'Note: Showing cached data (age: %s). GitHub API was not reachable.',
+    'CACHED_DATA_INFO' => 'GitHub was not reachable. Showing the list from %s, it may be outdated.',
     'GITHUB_TIMEOUT_HINT' => 'GitHub API not responding (timeout). Please try again later.',
 
     // Update Actions
@@ -255,4 +255,15 @@ Continue anyway?',
     'DOWNLOAD_NOT_A_ZIP'           => 'No valid ZIP file received. The response starts with: %s',
     'BACKUP_FOUND_MORE'            => '+%d more',
     'BACKUP_SECTION_TITLE'         => 'Administration',
+    // 1.2.0
+    'LIST_FETCHED_AT'              => 'List as of %s',
+    'CACHED_DATA_RATE_LIMIT'       => 'GitHub is not accepting requests right now (rate limit). Showing the list from %1, a new check is possible from %2.',
+    'GITHUB_RATE_LIMIT'            => 'GitHub is not accepting requests right now (rate limit). A new check is possible from %s.',
+    'GITHUB_RATE_LIMIT_HINT'       => 'Without authentication GitHub allows 60 requests per hour and IP address, shared by all websites on a server. With many websites a GitHub token in user_config.php helps.',
+    'DOWNLOAD_RELEASE_NOT_FOUND'   => 'Version %s was not found on GitHub or is not a published release.',
+    'EXEC_ADDONS_KEPT'             => 'Newer installed add-ons kept (%d files from the package skipped):',
+    'EXEC_ADDON_KEPT_ITEM'         => '%1$s: installed %2$s, in package %3$s',
+    'EXEC_ADDONS_KEPT_WARNING'     => 'Not replaced by older versions from the package: %s',
+    'EXEC_CORE_CHECKS_MODULES'     => 'The update script of this WBCE version checks the installed modules before it starts and asks once more about the backup.',
+    'EXEC_AUTO_START'              => 'No notices – the update script starts automatically …',
 ];

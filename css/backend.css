@@ -650,3 +650,9 @@ input[type="file"].file-input {
     color: #718096;
     line-height: 1.5;
 }
+
+.wbce-updater-container .list-fetched-at {
+    margin: 0 0 10px 0;
+    font-size: 13px;
+    color: #666;
+}

@@ -6,7 +6,7 @@
  *
  * @category    module
  * @package     wbce_updater
- * @version     1.0.2
+ * @version     1.2.0
  * @author      WBCE Community
  * @copyright   2026 WBCE Community
  * @license     MIT License
@@ -56,46 +56,27 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-// Get POST parameters
-$download_url = $_POST['download_url'] ?? '';
-$target_version = $_POST['target_version'] ?? '';
-$checksum = $_POST['checksum'] ?? ''; // Checksum from frontend
-$backup_confirmed = isset($_POST['backup_confirmed']) && $_POST['backup_confirmed'] === '1';
+// The form only names the release (tag) or the custom source. Download URL
+// and checksum are looked up here, never taken from the browser.
+$source             = (($_POST['source'] ?? '') === 'custom') ? 'custom' : 'github';
+$release_tag        = (string)($_POST['release_tag'] ?? '');
+$target_version     = $_POST['target_version'] ?? '';
+$backup_confirmed   = isset($_POST['backup_confirmed']) && $_POST['backup_confirmed'] === '1';
 $enable_maintenance = isset($_POST['enable_maintenance']) && $_POST['enable_maintenance'] === '1';
 
-// Validate inputs
-if (empty($download_url)) {
-    header('Location: ' . ADMIN_URL . '/admintools/tool.php?tool=wbce_updater');
-    exit;
-}
-
-// Security: Validate download URL to prevent SSRF attacks
-$parsed_url = parse_url($download_url);
-if (!$parsed_url) {
-    header('Location: ' . ADMIN_URL . '/admintools/tool.php?tool=wbce_updater');
-    exit;
-}
-
-// Only allow HTTPS protocol
-if (!isset($parsed_url['scheme']) || $parsed_url['scheme'] !== 'https') {
-    header('Location: ' . ADMIN_URL . '/admintools/tool.php?tool=wbce_updater');
-    exit;
-}
-
-// Custom source: allow only if URL matches the exact configured value (server-side whitelist)
-$is_custom_source = !empty($wbce_updater_custom_source_url)
-    && hash_equals($wbce_updater_custom_source_url, $download_url);
-
-// Standard path: only the official repository (owner/repo taken from WBCE_UPDATER_GITHUB_API).
-// GitHub's own redirects after this request are not affected, only the submitted URL is checked.
-if (!$is_custom_source) {
-    $repo_path = preg_replace('#^/repos/([^/]+/[^/]+)/.*$#', '$1', (string) parse_url(WBCE_UPDATER_GITHUB_API, PHP_URL_PATH));
-    $host_ok   = isset($parsed_url['host']) && preg_match('/^(api\.)?github\.com$/i', $parsed_url['host']);
-    $repo_ok   = preg_match('#^/(repos/)?' . preg_quote($repo_path, '#') . '/#i', $parsed_url['path'] ?? '');
-    if (!$host_ok || !$repo_ok) {
+if ($source === 'custom') {
+    // Custom source: only the URL configured in user_config.php, HTTPS only
+    if (empty($wbce_updater_custom_source_url)
+        || strtolower((string)parse_url($wbce_updater_custom_source_url, PHP_URL_SCHEME)) !== 'https') {
         header('Location: ' . ADMIN_URL . '/admintools/tool.php?tool=wbce_updater');
         exit;
     }
+    $target_version = '';
+} elseif (!preg_match('/^[A-Za-z0-9._-]{1,50}$/', $release_tag)) {
+    header('Location: ' . ADMIN_URL . '/admintools/tool.php?tool=wbce_updater');
+    exit;
+} else {
+    $target_version = ltrim($release_tag, 'vV');
 }
 
 // Security: Validate version format
@@ -121,6 +102,23 @@ $success = true;
 
 // Step 1: Download and repack update package
 try {
+    $checksum = '';
+    if ($source === 'custom') {
+        $download_url = $wbce_updater_custom_source_url;
+    } else {
+        require_once __DIR__ . '/github_releases.php';
+        $release  = wbce_updater_find_release($release_tag);
+        $download = ($release !== null && empty($release['draft']) && empty($release['prerelease']))
+            ? wbce_updater_release_download($release)
+            : ['url' => null, 'digest' => null];
+        if ($download['url'] === null
+            || strtolower((string)parse_url($download['url'], PHP_URL_SCHEME)) !== 'https') {
+            throw new Exception(sprintf($LANG['DOWNLOAD_RELEASE_NOT_FOUND'], htmlspecialchars($release_tag)));
+        }
+        $download_url = $download['url'];
+        $checksum     = (string)$download['digest'];
+    }
+
     $context = stream_context_create([
         'http' => [
             'method' => 'GET',
@@ -155,21 +153,17 @@ try {
         throw new Exception($LANG['ERROR_SAVE_FAILED']);
     }
 
-    // Validate checksum if enabled and provided
-    if (WBCE_UPDATER_VERIFY_CHECKSUMS) {
-        if (!empty($checksum)) {
-            $expectedHash = extractDigestHash($checksum); // "sha256:HASH" -> "HASH"
-
-            if ($expectedHash && !validateFileChecksum($temp_zip_path, $expectedHash)) {
-                @unlink($temp_zip_path);
-                throw new Exception($LANG['ERROR_CHECKSUM_MISMATCH']);
-            }
-        } elseif (!empty($target_version)) {
-            // No checksum provided - add warning but don't block
-            $errors[] = $LANG['WARNING_NO_CHECKSUM'];
+    // Checksum GitHub publishes for the release asset ("sha256:HASH")
+    if ($checksum !== '') {
+        $expectedHash = extractDigestHash($checksum);
+        if ($expectedHash && !validateFileChecksum($temp_zip_path, $expectedHash)) {
+            @unlink($temp_zip_path);
+            throw new Exception($LANG['ERROR_CHECKSUM_MISMATCH']);
         }
+    } elseif (WBCE_UPDATER_VERIFY_CHECKSUMS && $source === 'github') {
+        // No checksum available (e.g. source archive) - warn, don't block
+        $errors[] = $LANG['WARNING_NO_CHECKSUM'];
     }
-    // Note: No warning when checksum verification is disabled (default)
 
     // Repack the ZIP (extract only the wbce/ folder)
     require_once __DIR__ . '/repack_helper.php';
@@ -201,11 +195,7 @@ try {
     @unlink(WB_PATH . '/temp_download.zip');
 }
 
-// Step 2: Prepare update execution (using integrated script)
-// NOTE: No longer downloading external wbce_update_unzip.php
-// Using integrated execute_update.php from this module instead
-
-// Step 3: Enable maintenance mode (optional)
+// Step 2: Enable maintenance mode (optional)
 $maintenance_activated      = false;
 $maintenance_already_active = false;
 
