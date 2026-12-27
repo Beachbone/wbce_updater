@@ -7,7 +7,7 @@
  *
  * @category    module
  * @package     wbce_updater
- * @version     1.0.2
+ * @version     1.2.0
  * @author      WBCE Community
  * @copyright   2026 WBCE Community
  * @license     MIT License
@@ -255,6 +255,10 @@ if ($success) {
             $skippedFiles   = [];
             $faviconKept    = false;
 
+            // Modules/templates installed in a newer version than in the package
+            $keptAddons      = getNewerInstalledAddons($zip, $realBasePath);
+            $keptAddonFiles  = 0;
+
             for ($i = 0; $i < $numFiles; $i++) {
                 $stat     = $zip->statIndex($i);
                 $filename = $stat['name'];
@@ -296,6 +300,12 @@ if ($success) {
                     continue;
                 }
 
+                // Do not downgrade add-ons that were updated separately
+                if (isKeptAddonFile($filename, $keptAddons)) {
+                    $keptAddonFiles++;
+                    continue;
+                }
+
                 // Keep an existing favicon.ico (issue #7). Packages up to 1.6.9 ship
                 // their own favicon.ico; from 1.6.11 on it is favicon_default.ico,
                 // which install/update.php removes again.
@@ -313,6 +323,9 @@ if ($success) {
             }
             $zip->close();
 
+            // 1.7+: keep install/update.php from deleting files of kept add-ons
+            filterRemoveListForKeptAddons($realBasePath . DIRECTORY_SEPARATOR . 'install' . DIRECTORY_SEPARATOR . 'update_remove_list.txt', $keptAddons);
+
             // New files are on disk; do not let opcache serve the old compiled
             // ones (opcache.revalidate_freq) while install/update.php starts.
             if (function_exists('opcache_reset')) {
@@ -325,6 +338,20 @@ if ($success) {
                 $protectedNames = implode(', ', $protectedTemplateFolders);
                 echo '<br><span style="color: #856404;">⚠️ ' . sprintf($LANG['EXEC_TEMPLATE_PROTECTED'], htmlspecialchars($protectedNames), count($skippedFiles)) . '</span>';
                 $warnings[] = sprintf($LANG['EXEC_TEMPLATE_PROTECTED_WARNING'], $protectedNames);
+            }
+
+            if (!empty($keptAddons)) {
+                $keptList = [];
+                foreach ($keptAddons as $kept) {
+                    $keptList[] = sprintf($LANG['EXEC_ADDON_KEPT_ITEM'], $kept['dir'], $kept['installed'], $kept['package']);
+                }
+                echo '<br><span style="color: #28a745;">✅ ' . sprintf($LANG['EXEC_ADDONS_KEPT'], $keptAddonFiles) . '</span>';
+                echo '<ul style="margin: 5px 0 0 0;">';
+                foreach ($keptList as $item) {
+                    echo '<li>' . htmlspecialchars($item) . '</li>';
+                }
+                echo '</ul>';
+                $warnings[] = sprintf($LANG['EXEC_ADDONS_KEPT_WARNING'], implode(', ', $keptList));
             }
 
             if ($faviconKept) {
@@ -405,15 +432,50 @@ if ($success) {
             <?php endif; ?>
         </div>
 
+        <?php
+        // WBCE 1.7+ lists modules that do not work with the new version (and
+        // recommended module updates) on its own start page and needs a
+        // confirmation there - that page must not be skipped.
+        $coreHasModuleGate = strpos((string)@file_get_contents(WB_PATH . '/install/update.php'), 'modules_confirmed') !== false;
+        ?>
+        <?php if ($coreHasModuleGate): ?>
+        <p><?php echo $LANG['EXEC_CORE_CHECKS_MODULES']; ?></p>
+        <form method="get" action="<?php echo WB_URL; ?>/install/update.php" id="wbup-start-form">
+            <button type="submit" class="button">
+                🚀 <?php echo $LANG['EXEC_START_UPDATE_BTN']; ?>
+            </button>
+        </form>
+        <?php else: ?>
         <!-- The backup was already confirmed in the updater (download.php/upload.php
              refuse to run without it), so skip the core's own confirmation page (issue #5). -->
-        <form method="post" action="<?php echo WB_URL; ?>/install/update.php" onsubmit="this.querySelector('button').disabled = true;">
+        <form method="post" action="<?php echo WB_URL; ?>/install/update.php" id="wbup-start-form" onsubmit="this.querySelector('button').disabled = true;">
             <input type="hidden" name="backup_confirmed" value="confirmed">
             <input type="hidden" name="send" value="Start update script">
             <button type="submit" class="button">
                 🚀 <?php echo $LANG['EXEC_START_UPDATE_BTN']; ?>
             </button>
         </form>
+        <?php endif; ?>
+
+        <?php if (empty($warnings)): ?>
+        <!-- Nothing to read on this page: the files are already replaced, so go on
+             to the core update script right away. The button stays as fallback
+             (JavaScript off). With warnings the page waits for the click. -->
+        <p id="wbup-auto-start"><?php echo $LANG['EXEC_AUTO_START']; ?></p>
+        <script>
+            setTimeout(function () {
+                var form = document.getElementById('wbup-start-form');
+                if (!form) {
+                    return;
+                }
+                var button = form.querySelector('button');
+                if (button) {
+                    button.disabled = true;
+                }
+                form.submit();
+            }, 1500);
+        </script>
+        <?php endif; ?>
 
         <p style="margin-top: 30px; font-size: 14px; color: #666;">
             <?php echo $LANG['OR_MANUAL']; ?>: <code><?php echo WB_URL; ?>/install/update.php</code>

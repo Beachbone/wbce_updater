@@ -317,6 +317,104 @@ function isProtectedTemplateFile($filename, array $protectedTemplateFolders) {
 }
 
 /**
+ * Reads $module_version / $template_version from the code of an info.php
+ * without running it (the package content is not trusted code yet).
+ *
+ * @return string|null
+ */
+function readAddonInfoVersion($code, $var) {
+    if (preg_match('/\$' . preg_quote($var, '/') . '\s*=\s*([\'"])([^\'"]*)\1/', (string)$code, $m)) {
+        $version = trim($m[2]);
+        return preg_match('/^\d/', $version) ? $version : null;
+    }
+    return null;
+}
+
+/**
+ * Modules and templates in the package that are older than the version
+ * installed on this site. They are not unpacked, so a core update does not
+ * downgrade an add-on that was updated separately (e.g. the update assistant
+ * itself). Compared with the info.php on disk, not with the addons table,
+ * which can be outdated after FTP uploads.
+ *
+ * @param ZipArchive $zip      Opened update package (WBCE files in the root)
+ * @param string     $basePath WB_PATH
+ * @return array 'modules/dir' => ['dir' => ..., 'installed' => ..., 'package' => ...]
+ */
+function getNewerInstalledAddons($zip, $basePath) {
+    $kept = [];
+    for ($i = 0; $i < $zip->numFiles; $i++) {
+        $name = $zip->getNameIndex($i);
+        if (!preg_match('#^(modules|templates)/([A-Za-z0-9_-][A-Za-z0-9_.-]*)/info\.php$#', (string)$name, $m)) {
+            continue;
+        }
+        $diskFile = rtrim($basePath, '/\\') . '/' . $m[1] . '/' . $m[2] . '/info.php';
+        if (!is_file($diskFile)) {
+            continue;
+        }
+        $var       = $m[1] === 'modules' ? 'module_version' : 'template_version';
+        $package   = readAddonInfoVersion($zip->getFromIndex($i), $var);
+        $installed = readAddonInfoVersion(@file_get_contents($diskFile), $var);
+        if ($package !== null && $installed !== null && version_compare($installed, $package, '>')) {
+            $kept[$m[1] . '/' . $m[2]] = ['dir' => $m[2], 'installed' => $installed, 'package' => $package];
+        }
+    }
+    return $kept;
+}
+
+/**
+ * Whether a ZIP entry belongs to one of the kept add-ons.
+ */
+function isKeptAddonFile($filename, array $kept) {
+    foreach (array_keys($kept) as $prefix) {
+        if (strpos($filename, $prefix . '/') === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * WBCE 1.7+: install/update.php deletes the paths in update_remove_list.txt,
+ * also inside module folders. Drop the lines for kept add-ons so their files
+ * stay untouched. (Up to 1.6 the list is part of update.php itself; it only
+ * names files of old core module versions.)
+ *
+ * @return int Number of removed lines
+ */
+function filterRemoveListForKeptAddons($listFile, array $kept) {
+    if (empty($kept) || !is_file($listFile)) {
+        return 0;
+    }
+    $prefixes = [];
+    foreach (array_keys($kept) as $key) {
+        list($type, $dir) = explode('/', $key, 2);
+        $prefixes[] = ($type === 'modules' ? '[MODULES]/' : '[TEMPLATE]/') . $dir;
+    }
+    $lines   = preg_split('/\r\n|\n|\r/', (string)file_get_contents($listFile));
+    $out     = [];
+    $removed = 0;
+    foreach ($lines as $line) {
+        $path = rtrim(trim($line), '/');
+        $hit  = false;
+        foreach ($prefixes as $prefix) {
+            if ($path === $prefix || strpos($path, $prefix . '/') === 0) {
+                $hit = true;
+                break;
+            }
+        }
+        if ($hit) {
+            $removed++;
+            continue;
+        }
+        $out[] = $line;
+    }
+    if ($removed > 0) {
+        file_put_contents($listFile, implode("\n", $out));
+    }
+    return $removed;
+}
+/**
  * Debug function: shows the structure of a ZIP
  *
  * @param string $zipPath Path to the ZIP file
