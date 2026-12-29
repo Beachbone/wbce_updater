@@ -255,6 +255,10 @@ if ($success) {
             $skippedFiles   = [];
             $faviconKept    = false;
 
+            // Known originals of the standard templates (all releases)
+            $templateOriginals        = $protectedTemplateFolders ? loadTemplateOriginals() : [];
+            $templateOriginalsUpdated = [];
+
             // Modules/templates installed in a newer version than in the package
             $keptAddons      = getNewerInstalledAddons($zip, $realBasePath);
             $keptAddonFiles  = 0;
@@ -294,10 +298,16 @@ if ($success) {
                     }
                 }
 
-                // Skip files inside a protected (active, customizable) standard template/theme
-                if (isProtectedTemplateFile($filename, $protectedTemplateFolders)) {
-                    $skippedFiles[] = $filename;
-                    continue;
+                // Active standard template/theme: keep only locally customized files.
+                // New files and unchanged originals of any release are replaced.
+                $protectedFolder = getProtectedTemplateFolderOf($filename, $protectedTemplateFolders);
+                if ($protectedFolder !== null && is_file($fullPath)
+                    && !zipEntryEqualsFile($zip, $i, $fullPath)) {
+                    if (!isOriginalTemplateFile($filename, $fullPath, $templateOriginals)) {
+                        $skippedFiles[$protectedFolder] = ($skippedFiles[$protectedFolder] ?? 0) + 1;
+                        continue;
+                    }
+                    $templateOriginalsUpdated[$protectedFolder] = ($templateOriginalsUpdated[$protectedFolder] ?? 0) + 1;
                 }
 
                 // Do not downgrade add-ons that were updated separately
@@ -334,9 +344,13 @@ if ($success) {
 
             echo '<span style="color: #28a745;">✅ ' . sprintf($LANG['EXEC_FILES_EXTRACTED'], count($filesToExtract), htmlspecialchars($path)) . '</span>';
 
+            if (!empty($templateOriginalsUpdated)) {
+                echo '<br><span style="color: #28a745;">✅ ' . sprintf($LANG['EXEC_TEMPLATE_ORIGINALS_UPDATED'], htmlspecialchars(implode(', ', array_keys($templateOriginalsUpdated))), array_sum($templateOriginalsUpdated)) . '</span>';
+            }
+
             if (!empty($skippedFiles)) {
-                $protectedNames = implode(', ', $protectedTemplateFolders);
-                echo '<br><span style="color: #856404;">⚠️ ' . sprintf($LANG['EXEC_TEMPLATE_PROTECTED'], htmlspecialchars($protectedNames), count($skippedFiles)) . '</span>';
+                $protectedNames = implode(', ', array_keys($skippedFiles));
+                echo '<br><span style="color: #856404;">⚠️ ' . sprintf($LANG['EXEC_TEMPLATE_PROTECTED'], htmlspecialchars($protectedNames), array_sum($skippedFiles)) . '</span>';
                 $warnings[] = sprintf($LANG['EXEC_TEMPLATE_PROTECTED_WARNING'], $protectedNames);
             }
 
@@ -351,7 +365,6 @@ if ($success) {
                     echo '<li>' . htmlspecialchars($item) . '</li>';
                 }
                 echo '</ul>';
-                $warnings[] = sprintf($LANG['EXEC_ADDONS_KEPT_WARNING'], implode(', ', $keptList));
             }
 
             if ($faviconKept) {
@@ -440,7 +453,7 @@ if ($success) {
         ?>
         <?php if ($coreHasModuleGate): ?>
         <p><?php echo $LANG['EXEC_CORE_CHECKS_MODULES']; ?></p>
-        <form method="get" action="<?php echo WB_URL; ?>/install/update.php" id="wbup-start-form">
+        <form method="get" action="<?php echo WB_URL; ?>/install/update.php" id="wbup-start-form" onsubmit="return wbupBusy(this)">
             <button type="submit" class="button">
                 🚀 <?php echo $LANG['EXEC_START_UPDATE_BTN']; ?>
             </button>
@@ -448,7 +461,7 @@ if ($success) {
         <?php else: ?>
         <!-- The backup was already confirmed in the updater (download.php/upload.php
              refuse to run without it), so skip the core's own confirmation page (issue #5). -->
-        <form method="post" action="<?php echo WB_URL; ?>/install/update.php" id="wbup-start-form" onsubmit="this.querySelector('button').disabled = true;">
+        <form method="post" action="<?php echo WB_URL; ?>/install/update.php" id="wbup-start-form" onsubmit="return wbupBusy(this)">
             <input type="hidden" name="backup_confirmed" value="confirmed">
             <input type="hidden" name="send" value="Start update script">
             <button type="submit" class="button">
@@ -468,11 +481,9 @@ if ($success) {
                 if (!form) {
                     return;
                 }
-                var button = form.querySelector('button');
-                if (button) {
-                    button.disabled = true;
+                if (wbupBusy(form)) {
+                    form.submit();   // submit() skips onsubmit, so wbupBusy() is called here
                 }
-                form.submit();
             }, 1500);
         </script>
         <?php endif; ?>
@@ -501,5 +512,10 @@ if ($success) {
 <?php endif; ?>
 
     </div>
+    <?php
+    $busyText    = $LANG['LOADING_CORE_UPDATE'] . ' …';
+    $busySubtext = $LANG['CORE_UPDATE_PLEASE_WAIT'];
+    include __DIR__ . '/busy_overlay.php';
+    ?>
 </body>
 </html>

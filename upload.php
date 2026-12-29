@@ -429,7 +429,7 @@ if ($success && $enable_maintenance) {
             <p><?php echo $LANG['CLICK_BUTTON_TO_START']; ?></p>
 
             <!-- execute_update.php unpacks over the core: POST + FTAN only, never a plain link -->
-            <form method="post" action="<?php echo WB_URL; ?>/modules/wbce_updater/execute_update.php" onsubmit="this.querySelector('button').disabled = true;">
+            <form method="post" action="<?php echo WB_URL; ?>/modules/wbce_updater/execute_update.php" onsubmit="return wbupBusy(this)">
                 <?php echo $admin->getFTAN(); ?>
                 <input type="hidden" name="version" value="<?php echo htmlspecialchars($target_version); ?>">
                 <button type="submit" class="button">
@@ -462,5 +462,10 @@ if ($success && $enable_maintenance) {
             </p>
         <?php endif; ?>
     </div>
+    <?php
+    $busyText    = $LANG['LOADING_EXTRACT'] . ' …';
+    $busySubtext = $LANG['EXTRACT_PLEASE_WAIT'];
+    include __DIR__ . '/busy_overlay.php';
+    ?>
 </body>
 </html>

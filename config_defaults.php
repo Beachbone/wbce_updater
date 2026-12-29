@@ -88,8 +88,10 @@ if (!defined('WBCE_UPDATER_HTTP_TIMEOUT')) {
 // Checksums of downloaded packages
 // If GitHub publishes a checksum for the release asset (digest field), it is
 // always verified (looked up on the server, see github_releases.php).
-// WBCE releases currently have no assets, the source archive (zipball) has
-// no checksum. true = show a warning when there is none.
+// WBCE releases have assets with a digest since 1.6.11 (wbceup.zip is
+// preferred); older releases have none, their source archive (zipball) has
+// no checksum. Signatures (.minisig) are not verified yet.
+// true = show a warning when there is no checksum.
 if (!defined('WBCE_UPDATER_VERIFY_CHECKSUMS')) {
     define('WBCE_UPDATER_VERIFY_CHECKSUMS', false);
 }

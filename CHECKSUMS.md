@@ -4,7 +4,9 @@
 
 Seit 1.2.0 prüft der Update-Assistent die Prüfsumme automatisch, sobald GitHub für das Release-Paket eine veröffentlicht (Feld `digest` eines Release-Assets). Download-Adresse und Prüfsumme ermittelt der Server selbst aus dem Release, sie kommen nicht mehr aus dem Formular.
 
-⚠️ WBCE veröffentlicht seine Releases derzeit ohne eigenes ZIP-Asset. Der Update-Assistent lädt dann das Quellarchiv (zipball), für das GitHub keine Prüfsumme liefert — in diesem Fall findet keine Prüfung statt.
+Seit 1.2.1 wählt er unter den Anhängen zuerst das Update-Paket `wbceup.zip`, dann `wbce.zip`, dann den ersten anderen ZIP-Anhang. WBCE hängt diese Pakete seit 1.6.11 an die Releases (nachgetragen am 28.12.2026). Ältere Releases haben keinen ZIP-Anhang. Dann lädt der Update-Assistent das Quellarchiv (zipball), für das GitHub keine Prüfsumme liefert, und es findet keine Prüfung statt.
+
+Die mitgelieferten Signaturen (`*.minisig`, `SHA256SUMS`, Manifest) prüft der Update-Assistent noch nicht.
 
 ## Warum ist die Checksum-Verifizierung wichtig?
 

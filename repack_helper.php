@@ -6,7 +6,7 @@
  *
  * @category    module
  * @package     wbce_updater
- * @version     1.0.2
+ * @version     1.2.1
  * @author      WBCE Community
  * @copyright   2026 WBCE Community
  * @license     MIT License
@@ -136,11 +136,11 @@ function repackZip($sourceZip, $targetZip, $subPath = null, $targetFolderName = 
         $detectedPath = findWbceFolder($zip);
 
         // Method 2 (fallback): look for a folder name
-        if (!$detectedPath) {
+        if ($detectedPath === false) {
             $detectedPath = findFolderByName($zip, $targetFolderName);
         }
 
-        if (!$detectedPath) {
+        if ($detectedPath === false) {
             $zip->close();
             $result['message'] = wbce_updater_text('REPACK_WBCE_FOLDER_NOT_FOUND', 'The WBCE folder could not be found in the package');
             return $result;
@@ -308,12 +308,53 @@ function getProtectedTemplateFolders($activeTemplate, $activeTheme, $standardTem
  * @return bool
  */
 function isProtectedTemplateFile($filename, array $protectedTemplateFolders) {
+    return getProtectedTemplateFolderOf($filename, $protectedTemplateFolders) !== null;
+}
+
+/**
+ * Returns the protected template folder a ZIP entry lies in, or null.
+ *
+ * @param string $filename Entry name in the ZIP
+ * @param array $protectedTemplateFolders Result of getProtectedTemplateFolders()
+ * @return string|null
+ */
+function getProtectedTemplateFolderOf($filename, array $protectedTemplateFolders) {
     foreach ($protectedTemplateFolders as $protectedFolder) {
         if (strpos($filename, 'templates/' . $protectedFolder . '/') === 0) {
-            return true;
+            return $protectedFolder;
         }
     }
-    return false;
+    return null;
+}
+
+/**
+ * Whether a ZIP entry has the same content as a file on disk. Folders count
+ * as equal; a missing file does not. CRLF and LF count as equal (the release
+ * packages use LF, older packages partly CRLF).
+ *
+ * @param ZipArchive $zip   Opened archive
+ * @param int        $index Entry index
+ * @param string     $path  File on disk
+ * @return bool
+ */
+function zipEntryEqualsFile($zip, $index, $path) {
+    $stat = $zip->statIndex($index);
+    if ($stat === false) {
+        return false;
+    }
+    if (substr($stat['name'], -1) === '/') {
+        return true;
+    }
+    if (!is_file($path)) {
+        return false;
+    }
+    $content = $zip->getFromIndex($index);
+    $onDisk  = file_get_contents($path);
+    if ($content === false || $onDisk === false) {
+        return false;
+    }
+    return $content === $onDisk
+        || str_replace("\r\n", "\n", $content) === str_replace("\r\n", "\n", $onDisk);
 }
 
 /**
@@ -355,11 +396,76 @@ function getNewerInstalledAddons($zip, $basePath) {
         $var       = $m[1] === 'modules' ? 'module_version' : 'template_version';
         $package   = readAddonInfoVersion($zip->getFromIndex($i), $var);
         $installed = readAddonInfoVersion(@file_get_contents($diskFile), $var);
-        if ($package !== null && $installed !== null && version_compare($installed, $package, '>')) {
+        if ($package !== null && $installed !== null && isAddonVersionNewer($installed, $package)) {
             $kept[$m[1] . '/' . $m[2]] = ['dir' => $m[2], 'installed' => $installed, 'package' => $package];
         }
     }
     return $kept;
+}
+
+/**
+ * Known originals of the standard templates (data/template_hashes.json,
+ * built by dev/make_template_hashes.php from all WBCE releases).
+ *
+ * @return array 'templates/x/file' => [hash prefix, ...]; empty if missing
+ */
+function loadTemplateOriginals() {
+    $json = @file_get_contents(__DIR__ . '/data/template_hashes.json');
+    $data = $json !== false ? json_decode($json, true) : null;
+    return (is_array($data) && isset($data['files']) && is_array($data['files'])) ? $data['files'] : [];
+}
+
+/**
+ * Whether a file on disk is an unchanged original of some WBCE release,
+ * so replacing it loses no local customization. Line endings do not count.
+ *
+ * @param string $filename  Entry name in the ZIP ("templates/x/...")
+ * @param string $path      File on disk
+ * @param array  $originals Result of loadTemplateOriginals()
+ * @return bool
+ */
+function isOriginalTemplateFile($filename, $path, array $originals) {
+    if (empty($originals[$filename]) || !is_file($path)) {
+        return false;
+    }
+    $content = @file_get_contents($path);
+    if ($content === false) {
+        return false;
+    }
+    $hash = substr(hash('sha256', str_replace("\r\n", "\n", $content)), 0, 20);
+    return in_array($hash, $originals[$filename], true);
+}
+
+/**
+ * Whether the installed add-on version is newer than the one in the package.
+ * Old add-ons use decimal numbers ("0.72" is older than "0.8.1"), which
+ * version_compare() reads the other way round. Only true when both readings
+ * agree; when in doubt the package version wins.
+ */
+function isAddonVersionNewer($installed, $package) {
+    if (!version_compare($installed, $package, '>')) {
+        return false;
+    }
+    $a = explode('.', $installed);
+    $b = explode('.', $package);
+    $n = max(count($a), count($b));
+    for ($k = 0; $k < $n; $k++) {
+        $x = $a[$k] ?? '0';
+        $y = $b[$k] ?? '0';
+        if (!ctype_digit($x) || !ctype_digit($y)) {
+            return true; // suffixes like "1.2.0-beta": version_compare decides
+        }
+        if ($k > 0) {
+            // decimal reading: "72" -> 0.72, "9" -> 0.9
+            $len = max(strlen($x), strlen($y));
+            $x = str_pad($x, $len, '0');
+            $y = str_pad($y, $len, '0');
+        }
+        if ($x !== $y) {
+            return $k === 0 ? (int)$x > (int)$y : strcmp($x, $y) > 0;
+        }
+    }
+    return false;
 }
 
 /**

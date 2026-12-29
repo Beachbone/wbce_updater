@@ -9,7 +9,7 @@
  *
  * @category    module
  * @package     wbce_updater
- * @version     1.2.0
+ * @version     1.2.1
  * @author      WBCE Community
  * @copyright   2026 WBCE Community
  * @license     MIT License
@@ -314,17 +314,29 @@ function wbce_updater_find_release($tag)
 }
 
 /**
- * Download URL and checksum of a release: the first ZIP asset, otherwise
- * GitHub's source archive (zipball, no checksum).
+ * Download URL and checksum of a release: the update package wbceup.zip,
+ * else wbce.zip, else the first ZIP asset, otherwise GitHub's source
+ * archive (zipball, no checksum).
  *
  * @return array ['url' => string, 'digest' => string|null] or ['url' => null, ...]
  */
 function wbce_updater_release_download(array $release)
 {
+    $best = null;
+    $bestRank = PHP_INT_MAX;
     foreach ((array)($release['assets'] ?? []) as $asset) {
-        if (substr(strtolower((string)($asset['name'] ?? '')), -4) === '.zip' && !empty($asset['browser_download_url'])) {
-            return ['url' => $asset['browser_download_url'], 'digest' => $asset['digest'] ?? null];
+        $name = strtolower((string)($asset['name'] ?? ''));
+        if (substr($name, -4) !== '.zip' || empty($asset['browser_download_url'])) {
+            continue;
         }
+        $rank = $name === 'wbceup.zip' ? 0 : ($name === 'wbce.zip' ? 1 : 2);
+        if ($rank < $bestRank) {
+            $best = $asset;
+            $bestRank = $rank;
+        }
+    }
+    if ($best !== null) {
+        return ['url' => $best['browser_download_url'], 'digest' => $best['digest'] ?? null];
     }
     if (!empty($release['zipball_url'])) {
         return ['url' => $release['zipball_url'], 'digest' => null];

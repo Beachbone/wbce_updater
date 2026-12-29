@@ -292,39 +292,6 @@ if ($success && $enable_maintenance) {
         .file-list li {
             margin: 5px 0;
         }
-        .loading-overlay {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(0,0,0,0.55);
-            z-index: 9999;
-            align-items: center;
-            justify-content: center;
-            flex-direction: column;
-        }
-        .loading-overlay.active {
-            display: flex;
-        }
-        .spinner {
-            width: 52px;
-            height: 52px;
-            border: 5px solid rgba(255,255,255,0.3);
-            border-top-color: #fff;
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-        }
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .loading-overlay .loading-text {
-            margin-top: 18px;
-            color: #fff;
-            font-size: 17px;
-            font-weight: bold;
-        }
-        .loading-overlay .loading-subtext {
-            margin-top: 8px;
-            color: rgba(255,255,255,0.75);
-            font-size: 13px;
-        }
     </style>
 </head>
 <body>
@@ -374,7 +341,7 @@ if ($success && $enable_maintenance) {
             <p><?php echo $LANG['CLICK_BUTTON_TO_START']; ?></p>
 
             <!-- execute_update.php unpacks over the core: POST + FTAN only, never a plain link -->
-            <form method="post" action="<?php echo WB_URL; ?>/modules/wbce_updater/execute_update.php" onsubmit="startUpdate(this)">
+            <form method="post" action="<?php echo WB_URL; ?>/modules/wbce_updater/execute_update.php" onsubmit="return wbupBusy(this)">
                 <?php echo $admin->getFTAN(); ?>
                 <input type="hidden" name="version" value="<?php echo htmlspecialchars($target_version); ?>">
                 <button type="submit" class="button" id="start-update-btn">
@@ -408,20 +375,10 @@ if ($success && $enable_maintenance) {
         <?php endif; ?>
     </div>
 
-    <!-- Loading Overlay -->
-    <div id="loading-overlay" class="loading-overlay">
-        <div class="spinner"></div>
-        <div class="loading-text">⏳ <?php echo $LANG['LOADING_EXTRACT']; ?>...</div>
-        <div class="loading-subtext"><?php echo $LANG['EXTRACT_PLEASE_WAIT']; ?></div>
-    </div>
-
-    <script>
-    function startUpdate(form) {
-        var btn = form.querySelector('button[type="submit"]');
-        document.getElementById('loading-overlay').classList.add('active');
-        btn.disabled = true;
-        btn.style.opacity = '0.6';
-    }
-    </script>
+    <?php
+    $busyText    = $LANG['LOADING_EXTRACT'] . ' …';
+    $busySubtext = $LANG['EXTRACT_PLEASE_WAIT'];
+    include __DIR__ . '/busy_overlay.php';
+    ?>
 </body>
 </html>
